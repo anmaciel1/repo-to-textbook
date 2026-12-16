@@ -5,7 +5,8 @@ A book is a living document. `chapters/*.md` and `curriculum.json` are the sourc
 
 Every command below ends the same way:
 
-1. `check_citations.py BOOK <changed ids>`, which must pass;
+1. `check_citations.py BOOK <changed ids>`, which must pass. Always name the ids here: a `stale`
+   chapter named this way is checked against the new commit, which is what a refresh needs;
 2. `curriculum.py record BOOK <changed ids>`;
 3. `curriculum.py bump BOOK --note "<what changed>"`;
 4. `build_book.py BOOK`;
@@ -89,7 +90,8 @@ expected: always revise on top of the current file (option a), keeping any other
 
 1. Run `stale.py BOOK [--ref REF]` as a dry run and show the stale chapters with their changed files.
 2. Ask which ones to refresh. The default is all.
-3. Run `stale.py BOOK --apply`. This moves the checkout and marks the stale chapters.
+3. Run `stale.py BOOK [--ref REF] --apply`, with the same `--ref` as the dry run. This moves the
+   checkout and marks the stale chapters.
 4. For each chapter being refreshed:
    - snapshot it;
    - re-read the changed files;

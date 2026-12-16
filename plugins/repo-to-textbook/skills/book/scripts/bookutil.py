@@ -238,6 +238,27 @@ def git_ok(args, cwd=None):
     return r.returncode == 0, r.stdout
 
 
+HOSTED_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?((?:github\.com|gitlab\.com)/[^/\s?#]+/[^/\s?#]+?)(?:\.git)?"
+    r"(?:/(?:-/)?(?:tree|blob)/([^/\s?#]+))?(?:[/?#].*)?$")
+
+
+def normalize_source(src):
+    """Clean up a pasted repository reference -> (clone url, ref hint or None).
+
+    'owner/repo' and scheme-less or browser URLs ('github.com/o/r',
+    'https://github.com/o/r/tree/main/src') become a cloneable https URL; the
+    branch or tag of a /tree/ or /blob/ URL is returned as the ref hint.
+    Anything else is returned unchanged."""
+    s = src.strip()
+    if re.match(r"^[\w.-]+/[\w.-]+$", s):
+        return "https://github.com/" + s, None
+    m = HOSTED_RE.match(s)
+    if m:
+        return "https://" + m.group(1), m.group(2)
+    return s, None
+
+
 def source_dir(book, cur):
     sd = cur.get("repo", {}).get("source_dir") or ".source"
     return sd if os.path.isabs(sd) else os.path.normpath(os.path.join(book, sd))

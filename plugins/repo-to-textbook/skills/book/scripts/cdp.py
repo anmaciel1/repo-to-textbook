@@ -8,6 +8,7 @@ calls Page.printToPDF with the page's own CSS page size.
 import base64
 import json
 import os
+import pathlib
 import shutil
 import socket
 import struct
@@ -130,7 +131,7 @@ def print_to_pdf(chrome, html_path, pdf_path, timeout=180):
             r = call("Runtime.evaluate", expression=expr, returnByValue=True)
             return r.get("result", {}).get("value")
 
-        call("Page.navigate", url="file://" + os.path.abspath(html_path))
+        call("Page.navigate", url=pathlib.Path(os.path.abspath(html_path)).as_uri())
         deadline = time.time() + timeout
         while evaluate("window.__BOOK_READY__ === true") is not True:
             if time.time() > deadline:

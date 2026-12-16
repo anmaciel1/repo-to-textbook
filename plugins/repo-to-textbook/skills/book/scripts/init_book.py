@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,8 +35,9 @@ def main():
     src = a.source.strip()
     is_local = os.path.isdir(os.path.expanduser(src))
     top = None
-    if not is_local and re.match(r"^[\w.-]+/[\w.-]+$", src):
-        src = "https://github.com/" + src
+    if not is_local:
+        src, ref_hint = bu.normalize_source(src)
+        a.ref = a.ref or ref_hint
 
     if is_local:
         local = os.path.abspath(os.path.expanduser(src))
@@ -70,10 +72,21 @@ def main():
         source_dir = ".source"
         dest = os.path.join(book, ".source")
         if not os.path.isdir(os.path.join(dest, ".git")):
-            cmd = ["clone", "--depth", "1", "--quiet"]
-            if a.ref:
-                cmd += ["--branch", a.ref]
-            bu.git(cmd + [src, dest])
+            if a.ref and re.match(r"^[0-9a-fA-F]{40}$", a.ref):
+                # `clone --branch` takes branches and tags only; fetch a commit directly.
+                bu.git(["init", "--quiet", dest])
+                bu.git(["remote", "add", "origin", src], cwd=dest)
+                ok, _ = bu.git_ok(["fetch", "--depth", "1", "--quiet", "origin", a.ref], cwd=dest)
+                if not ok:
+                    shutil.rmtree(dest, ignore_errors=True)
+                    bu.die("could not fetch commit %s from %s (use the full 40-character sha, "
+                           "or a branch or tag name)" % (a.ref, src))
+                bu.git(["checkout", "--quiet", "--detach", "FETCH_HEAD"], cwd=dest)
+            else:
+                cmd = ["clone", "--depth", "1", "--quiet"]
+                if a.ref:
+                    cmd += ["--branch", a.ref]
+                bu.git(cmd + [src, dest])
         sha = bu.git(["rev-parse", "HEAD"], cwd=dest)
         dirty = ""
 

@@ -414,7 +414,9 @@ def cmd_revert(a):
     cur = bu.load(a.book)
     find_chapter(cur, a.id)
     hist = os.path.join(a.book, ".history")
-    cands = sorted(f for f in os.listdir(hist) if f.startswith("%s.e%d" % (a.id, a.edition)) and f.endswith(".md")) \
+    base = "%s.e%d" % (a.id, a.edition)
+    cands = sorted(f for f in os.listdir(hist)
+                   if f == base + ".md" or (f.startswith(base + "-") and f.endswith(".md"))) \
         if os.path.isdir(hist) else []
     if not cands:
         bu.die("no saved copy of %s at edition %d in .history/" % (a.id, a.edition))

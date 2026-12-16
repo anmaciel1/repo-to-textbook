@@ -15,6 +15,7 @@ import argparse
 import base64
 import json
 import os
+import pathlib
 import re
 import shutil
 import sys
@@ -176,7 +177,7 @@ def pdf_with_playwright(html_path, pdf_path, chrome, timeout):
         kw = {"executable_path": chrome} if chrome else {}
         browser = p.chromium.launch(**kw)
         page = browser.new_page()
-        page.goto("file://" + os.path.abspath(html_path))
+        page.goto(pathlib.Path(os.path.abspath(html_path)).as_uri())
         page.wait_for_function("window.__BOOK_READY__ === true", timeout=timeout * 1000)
         err = page.evaluate("window.__BOOK_ERROR__ || null")
         if err:

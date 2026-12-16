@@ -168,6 +168,18 @@ class CurriculumTests(BookTestCase):
         self.assertEqual(self.cur()["edition"], 3)
         self.assertTrue(os.path.exists(os.path.join(self.book, ".history", "ch01-big-picture.e2.md")))
 
+    def test_revert_does_not_confuse_edition_1_with_10(self):
+        self.append("ch01-big-picture", "\nEdition one.\n")
+        run("curriculum.py", "snapshot", self.book, "ch01-big-picture")
+        self.edit_cur(lambda c: c.update(edition=10))
+        self.append("ch01-big-picture", "\nEdition ten.\n")
+        run("curriculum.py", "snapshot", self.book, "ch01-big-picture")
+        self.append("ch01-big-picture", "\nLatest.\n")
+        run("curriculum.py", "revert", self.book, "ch01-big-picture", "1")
+        text = read(self.chapter("ch01-big-picture"))
+        self.assertIn("Edition one.", text)
+        self.assertNotIn("Edition ten.", text)
+
     def test_feedback_comments_listed(self):
         self.append("ch02-backpropagation", "\n<!-- feedback: shorter\n please -->\n")
         out = run("curriculum.py", "comments", self.book).stdout
@@ -223,7 +235,36 @@ class CitationTests(BookTestCase):
         self.assertEqual([(c["path"], c["start"], c["end"]) for c in cites], [("a/b.py", 3, 4)])
 
 
+    def test_unknown_chapter_id_is_an_error(self):
+        r = run("check_citations.py", self.book, "nosuchchapter", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unknown chapter id", r.stdout)
+
+
 class StaleTests(BookTestCase):
+    def test_refreshed_stale_chapter_is_checked_at_new_commit(self):
+        import re
+        model = os.path.join(self.src, "tinynet", "model.py")
+        body = read(model)
+        with open(model, "w") as f:
+            f.write("# one\n# two\n# three\n" + body)
+        git(self.src, "commit", "-qam", "shift lines")
+        run("stale.py", self.book, "--apply")
+
+        def shift(m):
+            end = "-%d" % (int(m.group(3)) + 3) if m.group(3) else ""
+            return "%s:%d%s" % (m.group(1), int(m.group(2)) + 3, end)
+        text = re.sub(r"(tinynet/model\.py):(\d+)(?:-(\d+))?", shift, read(self.chapter("ch02-backpropagation")))
+        with open(self.chapter("ch02-backpropagation"), "w") as f:
+            f.write(text)
+        run("check_citations.py", self.book, "ch02-backpropagation")  # named: new commit
+        # ch01 was not refreshed: it stays pinned to its old commit and still passes there
+        r = run("check_citations.py", self.book, check=False)
+        self.assertNotIn("ch01-big-picture", r.stdout)
+        run("curriculum.py", "record", self.book, "ch02-backpropagation")
+        r = run("check_citations.py", self.book, check=False)
+        self.assertNotIn("ch02-backpropagation", r.stdout)
+
     def test_changed_file_marks_citing_chapters_stale(self):
         with open(os.path.join(self.src, "tinynet", "train.py"), "a") as f:
             f.write("# tweak\n")
@@ -265,6 +306,36 @@ class InitTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_normalize_source(self):
+        n = bu.normalize_source
+        self.assertEqual(n("karpathy/micrograd"), ("https://github.com/karpathy/micrograd", None))
+        self.assertEqual(n("github.com/karpathy/micrograd"), ("https://github.com/karpathy/micrograd", None))
+        self.assertEqual(n("https://github.com/karpathy/micrograd/"), ("https://github.com/karpathy/micrograd", None))
+        self.assertEqual(n("https://github.com/karpathy/micrograd.git"), ("https://github.com/karpathy/micrograd", None))
+        self.assertEqual(n("https://github.com/karpathy/micrograd/tree/master/micrograd"),
+                         ("https://github.com/karpathy/micrograd", "master"))
+        self.assertEqual(n("https://www.github.com/a/b/blob/v1.2/x.py#L3"), ("https://github.com/a/b", "v1.2"))
+        self.assertEqual(n("https://gitlab.com/g/p/-/tree/dev"), ("https://gitlab.com/g/p", "dev"))
+        self.assertEqual(n("git@github.com:a/b.git"), ("git@github.com:a/b.git", None))
+        self.assertEqual(n("https://example.org/a/b"), ("https://example.org/a/b", None))
+
+    def test_init_remote_at_commit_sha(self):
+        import pathlib
+        tmp = tempfile.mkdtemp(prefix="r2t-init-")
+        try:
+            src = os.path.join(tmp, "tinynet")
+            shutil.copytree(os.path.join(FIXTURES, "source"), src)
+            git(src, "init", "-q")
+            git(src, "add", "-A")
+            git(src, "commit", "-qm", "init")
+            sha = git(src, "rev-parse", "HEAD")
+            out = json.loads(run("init_book.py", pathlib.Path(src).as_uri(), "--ref", sha,
+                                 "--out", os.path.join(tmp, "b")).stdout)
+            self.assertEqual(out["sha"], sha)
+            self.assertTrue(os.path.exists(os.path.join(out["source"], "tinynet", "model.py")))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_web_url_for(self):
         self.assertEqual(bu.web_url_for("https://github.com/a/b.git"), ("https://github.com/a/b", "github"))
         self.assertEqual(bu.web_url_for("git@gitlab.com:g/sub/p.git"), ("https://gitlab.com/g/sub/p", "gitlab"))
@@ -273,6 +344,16 @@ class InitTests(unittest.TestCase):
 
 
 class BuildTests(BookTestCase):
+    def test_pdf_build_in_awkward_path(self):
+        if not build_book.find_chrome(None):
+            self.skipTest("no Chromium-based browser")
+        odd = os.path.join(self.tmp, "my dir #1")
+        os.makedirs(odd)
+        book = os.path.join(odd, "book")
+        shutil.move(self.book, book)
+        out = run("build_book.py", book, "--timeout", "60").stdout
+        self.assertIn("book.pdf", out)
+
     def test_html_build(self):
         run("build_book.py", self.book, "--no-pdf")
         html = read(os.path.join(self.book, "book.html"))

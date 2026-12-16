@@ -3,7 +3,9 @@
 
     check_citations.py <book> [chapter-id ...]
 
-Checks, per chapter (at the chapter's recorded sha, else the repo sha):
+Checks, per chapter (at the chapter's recorded sha, else the repo sha; a
+chapter named on the command line whose status is "stale" is being refreshed,
+so it is checked at the repo's current sha instead):
   * [[path:a-b]] and cited listings point at files that exist at that commit
     (notebook cells: [[demo.ipynb#cell-8:2-5]], lines counted inside the cell)
   * line ranges are inside the file
@@ -39,6 +41,9 @@ def main():
         bu.die("source checkout not found at %s" % src)
     repo_sha = cur.get("repo", {}).get("sha")
     chapter_ids = {c["id"] for c in cur.get("chapters", [])}
+    unknown = sorted(only - chapter_ids)
+    if unknown:
+        bu.die("unknown chapter id%s: %s" % ("" if len(unknown) == 1 else "s", ", ".join(unknown)))
     cache = {}
 
     def file_lines(sha, path):
@@ -57,6 +62,8 @@ def main():
         if not os.path.exists(path):
             continue
         sha = c.get("sha") or repo_sha
+        if only and c.get("status") == "stale":
+            sha = repo_sha or sha
         with open(path, encoding="utf-8") as f:
             text = f.read()
 
